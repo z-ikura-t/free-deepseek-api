@@ -11,6 +11,7 @@ class Chat:
     @classmethod
     @handle_exceptions(log_tag='Create Chat')
     async def create(cls, ds_session: AsyncSession) -> dict:
+        ''' Requests creation of a new chat '''
         response = await ds_session.post(
             f'{settings.DEEPSEEK_URL}/chat_session/create', 
             headers=settings.HEADERS
@@ -18,21 +19,21 @@ class Chat:
         
         response = extract_from_response('Create Chat', response)
         
+        # Fail on malformed response or missing chat session
         biz_data = response['data'].get('biz_data')
         if biz_data is None: raise DeepSeekResponseError()
         chat_session = biz_data.get('chat_session')
         if chat_session is None: raise DeepSeekResponseError()
-        
         if not chat_session:
             detail = 'Chat session is empty'
             logger.error(f'[Create Chat] Not created | Detail: {detail}')
             raise DeepSeekError(detail)
         
+        # Fail if required chat fields are missing or chat ID is empty
         chat_id = chat_session.get('id')
         inserted_at = chat_session.get('inserted_at')
         updated_at = chat_session.get('updated_at')
         if chat_id is None or inserted_at is None or updated_at is None: raise DeepSeekResponseError()
-        
         if not chat_id:
             detail = 'Chat ID is empty'
             logger.error(f'[Create Chat] Not created | Detail: {detail}')
@@ -52,23 +53,25 @@ class Chat:
     @classmethod
     @handle_exceptions(log_tag='Load Chat')
     async def load(cls, ds_session: AsyncSession, chat_id: str) -> dict:
+        ''' Loads a chat by its ID '''
         response = await ds_session.get(
             f'{settings.DEEPSEEK_URL}/chat/history_messages?chat_session_id={chat_id}', 
             headers=settings.HEADERS, 
         )
         
+        # Fail on malformed response or missing chat session
         response = extract_from_response('Load Chat', response)
         
         biz_data = response['data'].get('biz_data')
         if biz_data is None: raise DeepSeekResponseError()
         chat_session = biz_data.get('chat_session')
         if chat_session is None: raise DeepSeekResponseError()
-        
         if not chat_session:
             detail = 'Chat session is empty'
             logger.error(f'[Load Chat] Not created | Detail: {detail}')
             raise DeepSeekError(detail)
         
+        # Fail if required chat fields are missing
         title = chat_session.get('title', False)
         inserted_at = chat_session.get('inserted_at')
         updated_at = chat_session.get('updated_at')
@@ -76,6 +79,7 @@ class Chat:
         if title is False or inserted_at is None or updated_at is None or current_message_id == 'None': raise DeepSeekResponseError()
         messages = []
         
+        # Parse messages and their fragments. Fail on missing messages or fragment fields
         chat_messages = response['data']['biz_data'].get('chat_messages')
         if chat_messages is None: raise DeepSeekResponseError()
         for chat_message in chat_messages:
@@ -135,6 +139,7 @@ class Chat:
     @classmethod
     @handle_exceptions(log_tag='Change Chat Title')
     async def update_title(cls, ds_session: AsyncSession, chat_id: str, new_title: str) -> dict:
+        ''' Requests a chat title update by its ID '''
         response = await ds_session.post(
             f'{settings.DEEPSEEK_URL}/chat_session/update_title', 
             headers=settings.HEADERS, 
@@ -146,6 +151,7 @@ class Chat:
         
         response = extract_from_response('Change Chat Title', response)
         
+        # Fail if title is missing from the response
         biz_data = response['data'].get('biz_data')
         if biz_data is None: raise DeepSeekResponseError()
         title = biz_data.get('title')

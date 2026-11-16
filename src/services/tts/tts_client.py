@@ -13,8 +13,9 @@ from ..exceptions import DeepSeekError, DeepSeekResponseError
 
 class TTS:
     @classmethod
-    @handle_exceptions('TTS')
+    @handle_exceptions(log_tag='TTS')
     async def get_audio(cls, ds_session: AsyncSession, chat_id: str, message_id: int) -> dict:
+        ''' Requests OGG audio for a specific message '''
         opus_packets = []
         
         ticket = await get_ticket(ds_session, 'tts')
@@ -35,7 +36,7 @@ class TTS:
         
         if not opus_packets: raise DeepSeekResponseError(
             'No audio packets received. Only assistant messages can be voiced. '
-            'Try changing the voice - the current one may not support this language.'
+            'Try changing the voice — the current one may not support this language.'
         )
         ogg_bytes = ogg.build_ogg_opus(opus_packets)
         
@@ -47,8 +48,9 @@ class TTS:
     
     
     @classmethod
-    @handle_exceptions('TTS Voices')
+    @handle_exceptions(log_tag='TTS Voices')
     async def load_voices(cls, ds_session: AsyncSession) -> dict:
+        ''' Loads the available TTS voices '''
         response = await ds_session.get(
             f'{settings.DEEPSEEK_URL}/chat/tts/voices', 
             headers=settings.HEADERS
@@ -92,8 +94,9 @@ class TTS:
     
     
     @classmethod
-    @handle_exceptions('TTS Voice')
+    @handle_exceptions(log_tag='TTS Voice')
     async def set_voice(cls, ds_session: AsyncSession, new_voice_id: str) -> dict:
+        ''' Requests a TTS voice change '''
         response = await ds_session.post(
             f'{settings.DEEPSEEK_URL}/chat/tts/voice', 
             headers=settings.HEADERS, 

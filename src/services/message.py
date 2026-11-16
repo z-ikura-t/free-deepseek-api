@@ -24,12 +24,14 @@ class Message:
     
     @classmethod
     async def _solve_pow_challenge(cls, ds_session: AsyncSession) -> str:
+        ''' Returns the solved PoW challenge result '''
         x_ds_pow_response = await PoWChallenge.solve(ds_session, f'{settings.API}/chat/completion')
         return x_ds_pow_response['result']
     
     
     @classmethod
     async def _get_headers(cls, ds_session: AsyncSession) -> dict:
+        ''' Returns headers with the PoW challenge solution attached '''
         x_ds_pow_response_result = await cls._solve_pow_challenge(ds_session)
         
         headers = settings.HEADERS.copy()
@@ -40,6 +42,7 @@ class Message:
     
     @classmethod
     async def _get_request_data_completion(cls, ds_session: AsyncSession, chat_id: str, parent_message_id: int | None, prompt: str, file_ids: list[str] | None = None) -> tuple[dict, dict]:
+        ''' Builds headers and body for the completion request '''
         headers = await cls._get_headers(ds_session)
         ref_file_ids = file_ids or []
         
@@ -58,6 +61,7 @@ class Message:
     
     @classmethod
     async def _get_request_data_regenerate(cls, ds_session: AsyncSession, chat_id: str, message_id: int) -> tuple[dict, dict]:
+        ''' Builds headers and body for the regenerate request '''
         headers = await cls._get_headers(ds_session)
         
         request_json = {
@@ -72,6 +76,7 @@ class Message:
     
     @classmethod
     def _check_sse_response_status(cls, status: str) -> None:
+        ''' Validates the first SSE chunk '''
         if status.strip() != 'event: ready':
             try:
                 status = json.loads(status)
@@ -84,6 +89,7 @@ class Message:
     
     @classmethod
     def _parse_sse_message(cls, sse_message_event_type: str, sse_message_content_type: str, sse_message: str) -> tuple[str, str, dict]:
+        ''' Parses a single SSE chunk '''
         data = json.loads(sse_message[6:])
         
         sse_message_content = ''
@@ -104,20 +110,23 @@ class Message:
             if data.get('p') == 'response' and data.get('v'):
                 if data['v'][0].get('v') is None: raise DeepSeekSSEError()
                 if data['v'][0]['v'] and isinstance(data['v'][0]['v'], list):
-                    sse_message_content_type = data['v'][0]['v'][0].get('type')
-                    sse_message_content = data['v'][0]['v'][0].get('content')
-                    if sse_message_content_type is None or sse_message_content is None: raise DeepSeekSSEError()
+                    sse_message_content_type = data['v'][0]['v'][-1].get('type')
+                    if sse_message_content_type in ('THINK', 'RESPONSE'):
+                        sse_message_content = data['v'][0]['v'][-1].get('content')
+                        if sse_message_content_type is None or sse_message_content is None: raise DeepSeekSSEError()
             elif data.get('p') == 'response/fragments' and data.get('v'):
-                sse_message_content_type = data['v'][0].get('type')
-                sse_message_content = data['v'][0].get('content')
-                if sse_message_content_type is None or sse_message_content is None: raise DeepSeekSSEError()
-            elif data.get('p') == 'response/fragments/-1' and data.get('v'):
+                for i in range(len(data['v'])):
+                    sse_message_content_type = data['v'][i].get('type')
+                    if sse_message_content_type != 'RESPONSE': continue
+                    sse_message_content = data['v'][-1].get('content')
+                    if sse_message_content_type is None or sse_message_content is None: raise DeepSeekSSEError()
+            elif data.get('p') == 'response/fragments/-1' and data.get('v') and data['v'][0].get('p') != 'status':
                 sse_message_content = data['v'][0].get('v')
                 if sse_message_content is None: raise DeepSeekSSEError()
             elif data.get('p') == 'response/fragments/-1/content' and data.get('v'): sse_message_content = data['v']
         elif not data.get('v') is None:
             if isinstance(data['v'], str): sse_message_content = data['v']
-            elif isinstance(data['v'], list):
+            elif isinstance(data['v'], list) and data['v'][0].get('p') != 'status':
                 sse_message_content = data['v'][0].get('v')
                 if sse_message_content is None: raise DeepSeekSSEError()
             elif isinstance(data['v'], dict):
@@ -139,13 +148,14 @@ class Message:
                 if not fragments: raise DeepSeekSSEError()
                 sse_message_content_type = fragments[0].get('type')
                 sse_message_content = fragments[0].get('content')
-                if sse_message_content_type is None or sse_message_content is None: raise DeepSeekSSEError()
+                if sse_message_content_type is None: raise DeepSeekSSEError()
         
         return sse_message_content_type, sse_message_content, sse_message_data
     
     
     @classmethod
     async def _read_event_stream(cls, ds_session: AsyncSession, request_data: tuple, operation: str):
+        ''' Reads the SSE stream chunk by chunk '''
         response = await ds_session.post(
             f'{settings.DEEPSEEK_URL}/chat/{operation}', 
             headers=request_data[0], 
@@ -194,6 +204,7 @@ class Message:
     @classmethod
     @handle_exceptions(log_tag='Message')
     async def _collect_json(cls, ds_session: AsyncSession, request_data: dict, operation: str) -> tuple[dict, list, list, list]:
+        ''' Collects the parsed chunks into a JSON response '''
         message_data, files, think_text, response_text = {}, [], [], []
         
         async for chunk in cls._read_event_stream(ds_session, request_data, operation):
@@ -223,6 +234,7 @@ class Message:
     
     @classmethod
     async def _collect_stream(cls, ds_session: AsyncSession, request_data: dict, operation: str, parent_message_id: int | None):
+        ''' Collects the parsed chunks into an SSE stream '''
         try:
             logger.info(f'[{cls._logs_tag}] Stream started')
             yield ('event', 'event: ready\n\n')
@@ -281,6 +293,7 @@ class Message:
     
     @classmethod
     async def completion(cls, ds_session: AsyncSession, chat_id: str, parent_message_id: int | None, prompt: str, file_ids: list[str] | None = None) -> dict:
+        ''' Requests message generation and returns it as JSON '''
         request_data = await cls._get_request_data_completion(ds_session, chat_id, parent_message_id, prompt, file_ids=file_ids)
         
         message_data, files, think_text, response_text = await cls._collect_json(ds_session, request_data, 'completion')
@@ -307,6 +320,7 @@ class Message:
     
     @classmethod
     async def completion_stream(cls, ds_session: AsyncSession, chat_id: str, parent_message_id: int | None, prompt: str, file_ids: list[str] | None = None):
+        ''' Requests message generation and streams the result as SSE '''
         request_data = await cls._get_request_data_completion(ds_session, chat_id, parent_message_id, prompt, file_ids=file_ids)
         
         async for fragment_type, fragment_content in cls._collect_stream(ds_session, request_data, 'completion', parent_message_id):
@@ -315,6 +329,7 @@ class Message:
     
     @classmethod
     async def regenerate(cls, ds_session: AsyncSession, chat_id: str, message_id: int) -> dict:
+        ''' Requests message regeneration and returns it as JSON '''
         request_data = await cls._get_request_data_regenerate(ds_session, chat_id, message_id)
         
         message_data, _, think_text, response_text = await cls._collect_json(ds_session, request_data, 'regenerate')
@@ -332,6 +347,7 @@ class Message:
     
     @classmethod
     async def regenerate_stream(cls, ds_session: AsyncSession, chat_id: str, message_id: int):
+        ''' Requests message regeneration and streams the result as SSE '''
         request_data = await cls._get_request_data_regenerate(ds_session, chat_id, message_id)
         
         async for fragment_type, fragment_content in cls._collect_stream(ds_session, request_data, 'regenerate', parent_message_id=-1):

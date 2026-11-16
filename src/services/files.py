@@ -18,6 +18,7 @@ class Files:
     
     @classmethod
     def _failed_file(cls, error_detail: str) -> dict:
+        ''' Logs and returns the result for a failed file '''
         logger.error(f'[Upload Files] Not uploaded | Detail: {error_detail}')
         return {
             'ok': False, 
@@ -27,83 +28,114 @@ class Files:
     
     
     @classmethod
-    async def upload(cls, ds_session: AsyncSession, file_paths: list[str]) -> dict:
-        files = []
+    async def _upload_file(cls, ds_session: AsyncSession, file_path: str, index: int | None = None) -> dict:
+        ''' Uploads a single file by its path '''
         unknown_response_exception_detail = 'Unknown DeepSeek response format'
-        for file_path in file_paths:
-            try:
-                path = Path(file_path)
-                if not path.is_absolute(): files.append(cls._failed_file('File path must be an absolute path')); continue
-                if not path.exists(): files.append(cls._failed_file('File not found')); continue
-                if not path.is_file(): files.append(cls._failed_file('File path must point to a file')); continue
-                if path.stat().st_size > cls._max_file_size: files.append(cls._failed_file('File size exceeds 100 MB limit')); continue
-                content_type, _ = guess_type(str(path))
-                content_type = content_type or 'application/octet-stream'
-                
-                x_ds_pow_response = await PoWChallenge.solve(ds_session, f'{settings.API}/file/upload_file')
-                
-                logger.info(f'[Upload Files] Uploading {path.name}...')
-                
-                headers = settings.HEADERS.copy()
-                headers['x-ds-pow-response'] = x_ds_pow_response['result']
-                del headers['Content-Type']
-                
-                multipart = CurlMime()
-                multipart.addpart(
-                    name='file', 
-                    filename=path.name, 
-                    local_path=str(path), 
-                    content_type=content_type
-                )
-                
-                response = await ds_session.post(
-                    f'{settings.DEEPSEEK_URL}/file/upload_file', 
-                    headers=headers, 
-                    multipart=multipart, 
-                    timeout=120
+        
+        # Stagger uploads to avoid the rate limit
+        if not index is None: await asyncio.sleep(0.55 * index)
+        
+        try:
+            # Validate the file on disk before uploading
+            path = Path(file_path)
+            if not path.is_absolute(): return cls._failed_file('File path must be an absolute path')
+            if not path.exists(): return cls._failed_file('File not found')
+            if not path.is_file(): return cls._failed_file('File path must point to a file')
+            if path.stat().st_size > cls._max_file_size: return cls._failed_file('File size exceeds 100 MB limit')
+            content_type, _ = guess_type(str(path))
+            content_type = content_type or 'application/octet-stream'
+            
+            # Solve the PoW challenge for the file endpoint
+            x_ds_pow_response = await PoWChallenge.solve(ds_session, f'{settings.API}/file/upload_file')
+            
+            logger.info(f'[Upload Files] Uploading {path.name}...')
+            
+            # Build headers: attach the PoW solution and drop the JSON content type
+            headers = settings.HEADERS.copy()
+            headers['x-ds-pow-response'] = x_ds_pow_response['result']
+            del headers['Content-Type']
+            
+            # Attach the file as multipart form data
+            multipart = CurlMime()
+            multipart.addpart(
+                name='file', 
+                filename=path.name, 
+                local_path=str(path), 
+                content_type=content_type
+            )
+            
+            # Upload the file to the server
+            response = await ds_session.post(
+                f'{settings.DEEPSEEK_URL}/file/upload_file', 
+                headers=headers, 
+                multipart=multipart, 
+                timeout=120
+            )
+            
+            response = extract_from_response('Upload Files', response)
+            
+            # Fail if the file ID is missing from the response
+            biz_data = response['data'].get('biz_data')
+            if biz_data is None: detail = unknown_response_exception_detail
+            file_id = biz_data.get('id')
+            if file_id is None: detail = unknown_response_exception_detail
+            
+            # Poll the file status to verify the upload result
+            attempts = 5
+            error_detail = None
+            for i in range(attempts):
+                # Fetch the file by ID and check its upload status
+                response = await ds_session.get(
+                    f'{settings.DEEPSEEK_URL}/file/fetch_files', 
+                    headers=settings.HEADERS, 
+                    params = {'file_ids': file_id}, 
+                    timeout=15
                 )
                 
                 response = extract_from_response('Upload Files', response)
                 
+                # Mark the file as failed if status data is missing
                 biz_data = response['data'].get('biz_data')
-                if biz_data is None: files.append(cls._failed_file(unknown_response_exception_detail)); continue
-                file_id = biz_data.get('id')
-                if file_id is None: files.append(cls._failed_file(unknown_response_exception_detail)); continue
+                if biz_data is None: return cls._failed_file(unknown_response_exception_detail)
+                if not biz_data.get('files'): return cls._failed_file('File not found in response')
+                status = biz_data['files'][0].get('status')
                 
-                attempts = 5
-                error_detail = None
-                for i in range(attempts):
-                    response = await ds_session.get(
-                        f'{settings.DEEPSEEK_URL}/file/fetch_files', 
-                        headers=settings.HEADERS, 
-                        params = {'file_ids': file_id}, 
-                        timeout=15
-                    )
-                    
-                    response = extract_from_response('Upload Files', response)
-                    
-                    biz_data = response['data'].get('biz_data')
-                    if biz_data is None: error_detail = unknown_response_exception_detail; break
-                    if not biz_data.get('files'): error_detail = 'File not found in response'; break
-                    status = biz_data['files'][0].get('status')
-                    
-                    if status is None: error_detail = unknown_response_exception_detail; break
-                    elif status == 'SUCCESS': break
-                    elif status == 'CONTENT_EMPTY': error_detail = 'No text could be extracted from the file'; break
-                    elif status == 'FAILED': continue
-                    
-                    await asyncio.sleep(0.5)
-                else: files.append(cls._failed_file('File upload failed')); continue
-                if not error_detail is None: files.append(cls._failed_file(error_detail)); continue
+                # SUCCESS ends polling, CONTENT_EMPTY is terminal, FAILED retries
+                if status is None: return cls._failed_file(unknown_response_exception_detail)
+                elif status == 'SUCCESS': break
+                elif status == 'CONTENT_EMPTY': return cls._failed_file('No text could be extracted from the file')
+                elif status == 'FAILED': continue
                 
-                files.append({
-                    'ok': True, 
-                    'file_id': file_id, 
-                    'name': path.name, 
-                    'size': path.stat().st_size, 
-                    'content_type': content_type
-                })
-            except Exception as e: files.append(cls._failed_file(f'Error while uploading a file: {str(e)}')); continue
+                await asyncio.sleep(0.5)
+            else:
+                # Retries exhausted without SUCCESS — return a failed result
+                return cls._failed_file('File upload failed')
+            
+            # No errors — return the uploaded file with its metadata
+            return {
+                'ok': True, 
+                'file_id': file_id, 
+                'name': path.name, 
+                'size': path.stat().st_size, 
+                'content_type': content_type
+            }
+        except Exception as e:
+            # On any error return a failed result for this file
+            return cls._failed_file(str(e))
+    
+    
+    @classmethod
+    async def upload(cls, ds_session: AsyncSession, file_paths: list[str]) -> dict:
+        ''' Uploads files by their paths '''
+        files: list[dict] = []
+        
+        # Upload files to the server in parallel
+        uploaded_files = await asyncio.gather(
+            *(cls._upload_file(ds_session, file_path, index=i) for i, file_path in enumerate(file_paths))
+        )
+        
+        for uploaded_file in uploaded_files:
+            files.append(uploaded_file)
         
         logger.info(f'[Upload Files] Uploaded {len(files)} files')
         return {

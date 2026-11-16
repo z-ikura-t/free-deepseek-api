@@ -47,7 +47,7 @@ async def create_new_chat(ds_session: AsyncSession = Depends(get_ds_session)) ->
 @chat_router.get('/{chat_id}')
 async def load_chat(chat_id: uuid.UUID = Path(), ds_session: AsyncSession = Depends(get_ds_session)) -> models.ChatModel:
     '''
-    Gets chat by ID and returns its parameters.
+    Loads chat by ID and returns its parameters.
     
     Args:
     - chat_id (str): ID of the chat

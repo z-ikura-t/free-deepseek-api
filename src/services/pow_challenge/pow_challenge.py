@@ -13,6 +13,7 @@ from ..exceptions import DeepSeekResponseError
 class PoWChallenge:
     @classmethod
     def _encode_string(cls, store: Store, memory: Memory, malloc: Func, text: str) -> tuple[int, int]:
+        ''' Writes the string into WASM memory and returns its pointer and byte length '''
         bytes_data = text.encode('utf-8')
         length = len(bytes_data)
         ptr = malloc(store, length, 1)
@@ -24,6 +25,7 @@ class PoWChallenge:
     
     @classmethod
     def _solve_pow_wasm(cls, challenge: str, salt: str, expire_at: int, difficulty: int) -> int:
+        ''' Runs the WASM solver and returns the numeric answer '''
         script_dir = os.path.dirname(os.path.abspath(__file__))
         wasm_path = os.path.join(script_dir, 'pow_challenge.wasm')
         
@@ -62,6 +64,7 @@ class PoWChallenge:
     
     @classmethod
     async def _solve_pow_challenge(cls, challenge: str, salt: str, expire_at: int, difficulty: int, algorithm: str, signature: str, target_path: str) -> str:
+        ''' Solves the challenge and encodes the result as base64 '''
         answer = cls._solve_pow_wasm(challenge, salt, expire_at, difficulty)
         
         X_DS_POW_RESPONSE_json = json.dumps({
@@ -79,6 +82,7 @@ class PoWChallenge:
     @classmethod
     @handle_exceptions(log_tag='PoW challenge')
     async def solve(cls, ds_session: AsyncSession, target_path: str) -> dict:
+        ''' Requests a PoW challenge and solves it '''
         response = await ds_session.post(
             f'{settings.DEEPSEEK_URL}/chat/create_pow_challenge', 
             headers=settings.HEADERS, 

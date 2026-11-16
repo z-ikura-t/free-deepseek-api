@@ -16,7 +16,7 @@ chats_router = APIRouter(prefix='/api/chats', tags=['Chats'])
 @chats_router.get('')
 async def load_chats(start: int | None = None, end: int | None = None, start_date: date | None = None, end_date: date | None = None, ds_session: AsyncSession = Depends(get_ds_session)) -> models.ChatHistoryModel:
     '''
-    Gets all chats and returns their parameters.
+    Loads all chats and returns their parameters.
     
     Query params:
     - start (int | None): the starting index of the chat list (inclusive). Default: 0.
