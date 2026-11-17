@@ -151,12 +151,7 @@ class Chats:
                     await cls._log_result(chats['chats'])
                     return chats
             
-            # If chats ran out, return — otherwise append the remaining slice
-            has_more = cls._has_more_chats(response)
-            if not has_more:
-                await cls._log_result(chats['chats'])
-                return chats
-            
+            # Append the remaining slice
             k = chats_count % cursor_chats_count
             chat_sessions = cls._get_chat_sessions(response)
             chats = cls._add_chats(chat_sessions[:k], chats)

@@ -31,5 +31,7 @@ async def health(ds_session: AsyncSession = Depends(get_ds_session)) -> models.H
     return models.HealthModel(
         ok=health_status['ok'], 
         user_id=health_status['user_id'], 
-        detail=health_status['detail']
+        detail=health_status['detail'], 
+        is_muted=health_status['is_muted'], 
+        is_exhausted=health_status['is_exhausted']
     )
