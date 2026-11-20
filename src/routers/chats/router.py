@@ -1,20 +1,17 @@
-from fastapi import APIRouter, status, Depends, Path
-
-from .deps import get_ds_session
-from curl_cffi.requests import AsyncSession
+from fastapi import APIRouter, Depends, Path, status
 
 from datetime import date, datetime
+from curl_cffi.requests import AsyncSession
 
-from . import models
+from src.services.chats import Chats
+from src.routers.deps import get_ds_session
+from .schemas import ChatHistorySchema, DeleteChatsSchema
 
-from .services.chats import Chats
-
-chats_router = APIRouter(prefix='/api/chats', tags=['Chats'])
+router = APIRouter(prefix='/api/chats', tags=['Chats'])
 
 
-
-@chats_router.get('')
-async def load_chats(start: int | None = None, end: int | None = None, start_date: date | None = None, end_date: date | None = None, ds_session: AsyncSession = Depends(get_ds_session)) -> models.ChatHistoryModel:
+@router.get('')
+async def load_chats(start: int | None = None, end: int | None = None, start_date: date | None = None, end_date: date | None = None, ds_session: AsyncSession = Depends(get_ds_session)) -> ChatHistorySchema:
     '''
     Loads all chats and returns their parameters.
     
@@ -54,14 +51,14 @@ async def load_chats(start: int | None = None, end: int | None = None, start_dat
     else:
         chats = await Chats.load_range(ds_session, start, end)
     
-    return models.ChatHistoryModel(
+    return ChatHistorySchema(
         chats=chats['chats']
     )
 
 
 
-@chats_router.delete('', status_code=status.HTTP_204_NO_CONTENT)
-async def delete_chats(payload: models.DeleteChatsModel, ds_session: AsyncSession = Depends(get_ds_session)) -> None:
+@router.delete('', status_code=status.HTTP_204_NO_CONTENT)
+async def delete_chats(payload: DeleteChatsSchema, ds_session: AsyncSession = Depends(get_ds_session)) -> None:
     '''
     Deletes multiple chats by their IDs.
     

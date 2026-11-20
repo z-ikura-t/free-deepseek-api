@@ -1,18 +1,17 @@
-from fastapi import APIRouter, status, Depends
+from fastapi import APIRouter, Depends, status
 
-from .deps import get_ds_session
 from curl_cffi.requests import AsyncSession
 
-from . import models
+from .schemas import ValueSchema
+from src.routers.deps import get_ds_session
+from src.services import credentials, settings
 
-from .services import credentials, settings
-
-token_router = APIRouter(prefix='/api/token', tags=['Token'])
+router = APIRouter(prefix='/api/token', tags=['Token'])
 
 
 
-@token_router.get('')
-async def get_token() -> models.ValueModel:
+@router.get('')
+async def get_token() -> ValueSchema:
     '''
     Returns the user's DeepSeek API token.
     
@@ -23,14 +22,14 @@ async def get_token() -> models.ValueModel:
     - 422: validation errors (invalid input, wrong format)
     '''
     
-    return models.ValueModel(
+    return ValueSchema(
         value=settings.DEEPSEEK_TOKEN
     )
 
 
 
-@token_router.put('')
-async def set_token(payload: models.ValueModel, ds_session: AsyncSession = Depends(get_ds_session)) -> models.ValueModel:
+@router.put('')
+async def set_token(payload: ValueSchema, ds_session: AsyncSession = Depends(get_ds_session)) -> ValueSchema:
     '''
     Sets the user's DeepSeek API token.
     
@@ -48,6 +47,6 @@ async def set_token(payload: models.ValueModel, ds_session: AsyncSession = Depen
     
     await credentials.update_token(ds_session, payload.value)
     
-    return models.ValueModel(
+    return ValueSchema(
         value=settings.DEEPSEEK_TOKEN
     )

@@ -7,7 +7,7 @@ from curl_cffi.requests import AsyncSession
 from . import settings
 from .utils import handle_exceptions
 from .pow_challenge.pow_challenge import PoWChallenge
-from .exceptions import DeepSeekResponseError, DeepSeekSSEError, UnknownError
+from .exceptions import DeepSeekResponseError, DeepSeekSSEError, ValidationError, UnknownError
 
 
 
@@ -20,6 +20,8 @@ class Message:
     
     # _content_think_type = 'THINK'
     _content_response_type = 'RESPONSE'
+    
+    _max_files_per_message = 20
     
     
     @classmethod
@@ -294,6 +296,8 @@ class Message:
     @classmethod
     async def completion(cls, ds_session: AsyncSession, chat_id: str, parent_message_id: int | None, prompt: str, file_ids: list[str] | None = None) -> dict:
         ''' Requests message generation and returns it as JSON '''
+        if len(file_ids) > cls._max_files_per_message: raise ValidationError(f'The number of attached files exceeds the limit of {cls._max_files_per_message} files per message')
+        
         request_data = await cls._get_request_data_completion(ds_session, chat_id, parent_message_id, prompt, file_ids=file_ids)
         
         message_data, files, think_text, response_text = await cls._collect_json(ds_session, request_data, 'completion')
@@ -321,6 +325,8 @@ class Message:
     @classmethod
     async def completion_stream(cls, ds_session: AsyncSession, chat_id: str, parent_message_id: int | None, prompt: str, file_ids: list[str] | None = None):
         ''' Requests message generation and streams the result as SSE '''
+        if len(file_ids) > cls._max_files_per_message: raise ValidationError(f'The number of attached files exceeds the limit of {cls._max_files_per_message} files per message')
+        
         request_data = await cls._get_request_data_completion(ds_session, chat_id, parent_message_id, prompt, file_ids=file_ids)
         
         async for fragment_type, fragment_content in cls._collect_stream(ds_session, request_data, 'completion', parent_message_id):

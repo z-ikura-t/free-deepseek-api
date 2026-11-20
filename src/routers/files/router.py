@@ -1,18 +1,17 @@
-from fastapi import APIRouter, status, Depends
+from fastapi import APIRouter, Depends, status
 
-from .deps import get_ds_session
 from curl_cffi.requests import AsyncSession
 
-from . import models
+from src.services.files import Files
+from src.routers.deps import get_ds_session
+from .schemas import FilePathsSchema, UploadedFilesSchema
 
-from .services.files import Files
-
-files_router = APIRouter(prefix='/api/files', tags=['Files'])
+router = APIRouter(prefix='/api/files', tags=['Files'])
 
 
 
-@files_router.post('/upload', status_code=status.HTTP_201_CREATED)
-async def upload_files(payload: models.FilePathsModel, ds_session: AsyncSession = Depends(get_ds_session)) -> models.UploadedFilesModel:
+@router.post('/upload', status_code=status.HTTP_201_CREATED)
+async def upload_files(payload: FilePathsSchema, ds_session: AsyncSession = Depends(get_ds_session)) -> UploadedFilesSchema:
     '''
     Uploads one or more files to the DeepSeek server.
     
@@ -36,6 +35,6 @@ async def upload_files(payload: models.FilePathsModel, ds_session: AsyncSession 
     
     uploaded_files = await Files.upload(ds_session, payload.file_paths)
     
-    return models.UploadedFilesModel(
+    return UploadedFilesSchema(
         files=uploaded_files['files']
     )

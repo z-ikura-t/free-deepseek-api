@@ -1,18 +1,17 @@
-from fastapi import APIRouter, status, Depends
+from fastapi import APIRouter, Depends, status
 
-from .deps import get_ds_session
 from curl_cffi.requests import AsyncSession
 
-from . import models
+from .schemas import HealthSchema
+from src.routers.deps import get_ds_session
+from src.services.health import check_health
 
-from .services.health import check_health
-
-health_router = APIRouter(tags=['Health'])
+router = APIRouter(tags=['Health'])
 
 
 
-@health_router.get('/api/health')
-async def health(ds_session: AsyncSession = Depends(get_ds_session)) -> models.HealthModel:
+@router.get('/api/health')
+async def health(ds_session: AsyncSession = Depends(get_ds_session)) -> HealthSchema:
     '''
     Checks the health status of the API and DeepSeek token validity.
     
@@ -20,6 +19,8 @@ async def health(ds_session: AsyncSession = Depends(get_ds_session)) -> models.H
     - ok (bool): True if everything works, False if any error occurs
     - user_id (str | None): user ID from DeepSeek (if token is valid)
     - detail (str | None): error message (if any)
+    - is_muted (bool): True if the account is muted by DeepSeek
+    - is_exhausted (bool): True if the limit or quota is exhausted
     - service (str): service name ("free-deepseek-api")
     
     Raises:
@@ -28,7 +29,7 @@ async def health(ds_session: AsyncSession = Depends(get_ds_session)) -> models.H
     
     health_status = await check_health(ds_session)
     
-    return models.HealthModel(
+    return HealthSchema(
         ok=health_status['ok'], 
         user_id=health_status['user_id'], 
         detail=health_status['detail'], 

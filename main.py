@@ -6,16 +6,16 @@ import sys
 from loguru import logger
 from contextlib import asynccontextmanager
 
-from src.tts import tts_router
-from src.files import files_router
-from src.chat import chat_router
-from src.chats import chats_router
-from src.token import token_router
-from src.health import health_router
-from src.features import features_router
-from src.message import message_router
+from src.routers.tts.router import router as tts_router
+from src.routers.files.router import router as files_router
+from src.routers.chat.router import router as chat_router
+from src.routers.chats.router import router as chats_router
+from src.routers.token.router import router as token_router
+from src.routers.health.router import router as health_router
+from src.routers.features.router import router as features_router
+from src.routers.message.router import router as message_router
 
-from src.exceptions import register_exception_handlers
+from src.routers.exceptions import register_exception_handlers
 
 from src.services import settings, credentials
 

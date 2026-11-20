@@ -1,20 +1,19 @@
-from fastapi import APIRouter, status, Depends
+from fastapi import APIRouter, Depends, status
 from fastapi.responses import StreamingResponse
 
-from .deps import get_ds_session
 from curl_cffi.requests import AsyncSession
 
-from . import models
+from src.services.message import Message
+from src.routers.deps import get_ds_session
+from .schemas import RequestMessageSchema, SplitMessageSchema, RequestRegenerateSchema, UserMessageSchema, AssistantMessageSchema
 
-from .services.message import Message
-
-message_router = APIRouter(prefix='/api/chat', tags=['Message'])
-
-
+router = APIRouter(prefix='/api/chat', tags=['Message'])
 
 
-@message_router.post('/completions', status_code=status.HTTP_201_CREATED)
-async def completion(payload: models.RequestMessageModel, ds_session: AsyncSession = Depends(get_ds_session)) -> models.SplitMessageModel:
+
+
+@router.post('/completions', status_code=status.HTTP_201_CREATED)
+async def completion(payload: RequestMessageSchema, ds_session: AsyncSession = Depends(get_ds_session)) -> SplitMessageSchema:
     '''
     Creates a new user message in the chat and generates an assistant response.
     
@@ -22,7 +21,7 @@ async def completion(payload: models.RequestMessageModel, ds_session: AsyncSessi
     - chat_id (str): ID of the chat
     - parent_message_id (int | None): ID of the parent message (None for the first message in a chat)
     - prompt (str): text of the message
-    - file_ids (list[str]): list of the uploaded file ids
+    - file_ids (list[str]): list of the uploaded file ids (must not exceed the limit)
     
     Returns:
     
@@ -43,7 +42,6 @@ async def completion(payload: models.RequestMessageModel, ds_session: AsyncSessi
         - role (str): "ASSISTANT" for the assistant message
         - think (str | None): the model's internal reasoning or chain‑of‑thought text
         - content (str): text of the message
-        - files (list[dict]): list of files attached to the message
     
     Raises:
     - 422: validation errors (invalid input, wrong format)
@@ -53,14 +51,14 @@ async def completion(payload: models.RequestMessageModel, ds_session: AsyncSessi
     
     message = await Message.completion(ds_session, payload.chat_id, payload.parent_message_id, payload.prompt, file_ids=payload.file_ids)
     
-    user = models.UserMessageModel(
+    user = UserMessageSchema(
         message_id=message['user']['message_id'], 
         parent_message_id=message['user']['parent_message_id'], 
         role=message['user']['role'], 
         content=message['user']['content'], 
         files=message['user']['files']
     )
-    assistant = models.AssistantMessageModel(
+    assistant = AssistantMessageSchema(
         message_id=message['assistant']['message_id'], 
         parent_message_id=message['assistant']['parent_message_id'], 
         role=message['assistant']['role'], 
@@ -68,15 +66,15 @@ async def completion(payload: models.RequestMessageModel, ds_session: AsyncSessi
         content=message['assistant']['content']
     )
     
-    return models.SplitMessageModel(
+    return SplitMessageSchema(
         user=user, 
         assistant=assistant
     )
 
 
 
-@message_router.post('/completions/stream')
-async def completion_stream(payload: models.RequestMessageModel, ds_session: AsyncSession = Depends(get_ds_session)) -> StreamingResponse:
+@router.post('/completions/stream')
+async def completion_stream(payload: RequestMessageSchema, ds_session: AsyncSession = Depends(get_ds_session)) -> StreamingResponse:
     '''
     Creates a new user message in the chat and generates an assistant response.
     
@@ -117,8 +115,8 @@ async def completion_stream(payload: models.RequestMessageModel, ds_session: Asy
 
 
 
-@message_router.post('/regenerate', status_code=status.HTTP_201_CREATED)
-async def regenerate(payload: models.RequestRegenerateModel, ds_session: AsyncSession = Depends(get_ds_session)) -> models.AssistantMessageModel:
+@router.post('/regenerate', status_code=status.HTTP_201_CREATED)
+async def regenerate(payload: RequestRegenerateSchema, ds_session: AsyncSession = Depends(get_ds_session)) -> AssistantMessageSchema:
     '''
     Regenerates the assistant response for the specified message.
     
@@ -145,7 +143,7 @@ async def regenerate(payload: models.RequestRegenerateModel, ds_session: AsyncSe
     
     message = await Message.regenerate(ds_session, payload.chat_id, payload.message_id)
     
-    return models.AssistantMessageModel(
+    return AssistantMessageSchema(
         message_id=message['message_id'], 
         parent_message_id=message['parent_message_id'], 
         role=message['role'], 
@@ -155,8 +153,8 @@ async def regenerate(payload: models.RequestRegenerateModel, ds_session: AsyncSe
 
 
 
-@message_router.post('/regenerate/stream')
-async def regenerate_stream(payload: models.RequestRegenerateModel, ds_session: AsyncSession = Depends(get_ds_session)) -> StreamingResponse:
+@router.post('/regenerate/stream')
+async def regenerate_stream(payload: RequestRegenerateSchema, ds_session: AsyncSession = Depends(get_ds_session)) -> StreamingResponse:
     '''
     Regenerates the assistant response for the specified message using streaming.
     

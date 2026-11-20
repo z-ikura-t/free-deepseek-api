@@ -1,17 +1,15 @@
-from fastapi import APIRouter, status, Depends, Path
+from fastapi import APIRouter, Depends, Path, status
 
-from .deps import get_ds_session
+from src.services import settings
+from .schemas import EnabledSchema
+from src.routers.deps import get_ds_session
 
-from . import models
-
-from .services import settings
-
-features_router = APIRouter(prefix='/api/features')
+router = APIRouter(prefix='/api/features')
 
 
 
-@features_router.get('/search/enabled', tags=['Search'])
-async def get_search() -> models.EnabledModel:
+@router.get('/search/enabled', tags=['Search'])
+async def get_search() -> EnabledSchema:
     '''
     Returns whether the DeepSeek search feature is enabled.
     
@@ -24,14 +22,14 @@ async def get_search() -> models.EnabledModel:
     - 422: validation errors (invalid input, wrong format)
     '''
     
-    return models.EnabledModel(
+    return EnabledSchema(
         enabled=settings.DEEPSEEK_SEARCH_ENABLED
     )
 
 
 
-@features_router.put('/search/enabled', tags=['Search'])
-async def set_search(payload: models.EnabledModel) -> models.EnabledModel:
+@router.put('/search/enabled', tags=['Search'])
+async def set_search(payload: EnabledSchema) -> EnabledSchema:
     '''
     Sets the DeepSeek search feature state.
     
@@ -49,14 +47,14 @@ async def set_search(payload: models.EnabledModel) -> models.EnabledModel:
     
     settings.DEEPSEEK_SEARCH_ENABLED = payload.enabled
     
-    return models.EnabledModel(
+    return EnabledSchema(
         enabled=settings.DEEPSEEK_SEARCH_ENABLED
     )
 
 
 
-@features_router.get('/thinking/enabled', tags=['Thinking'])
-async def get_thinking() -> models.EnabledModel:
+@router.get('/thinking/enabled', tags=['Thinking'])
+async def get_thinking() -> EnabledSchema:
     '''
     Returns whether the DeepSeek thinking feature is enabled.
     
@@ -69,14 +67,14 @@ async def get_thinking() -> models.EnabledModel:
     - 422: validation errors (invalid input, wrong format)
     '''
     
-    return models.EnabledModel(
+    return EnabledSchema(
         enabled=settings.DEEPSEEK_THINKING_ENABLED
     )
 
 
 
-@features_router.put('/thinking/enabled', tags=['Thinking'])
-async def set_thinking(payload: models.EnabledModel) -> models.EnabledModel:
+@router.put('/thinking/enabled', tags=['Thinking'])
+async def set_thinking(payload: EnabledSchema) -> EnabledSchema:
     '''
     Sets the DeepSeek thinking feature state.
     
@@ -94,6 +92,6 @@ async def set_thinking(payload: models.EnabledModel) -> models.EnabledModel:
     
     settings.DEEPSEEK_THINKING_ENABLED = payload.enabled
     
-    return models.EnabledModel(
+    return EnabledSchema(
         enabled=settings.DEEPSEEK_THINKING_ENABLED
     )

@@ -1,19 +1,18 @@
-from fastapi import APIRouter, status, Depends, HTTPException, Path
-
-from .deps import get_ds_session
-from curl_cffi.requests import AsyncSession
+from fastapi import APIRouter, Depends, Path, status
 
 import uuid
-from . import models
+from curl_cffi.requests import AsyncSession
 
-from .services.chat import Chat
+from src.services.chat import Chat
+from src.routers.deps import get_ds_session
+from .schemas import ChatSchema, RequestNewChatTitleSchema, ResponseNewChatTitleSchema
 
-chat_router = APIRouter(prefix='/api/chat', tags=['Chat'])
+router = APIRouter(prefix='/api/chat', tags=['Chat'])
 
 
 
-@chat_router.post('/create', status_code=status.HTTP_201_CREATED)
-async def create_new_chat(ds_session: AsyncSession = Depends(get_ds_session)) -> models.ChatModel:
+@router.post('/create', status_code=status.HTTP_201_CREATED)
+async def create_new_chat(ds_session: AsyncSession = Depends(get_ds_session)) -> ChatSchema:
     '''
     Creates a chat and returns its parameters.
     
@@ -33,7 +32,7 @@ async def create_new_chat(ds_session: AsyncSession = Depends(get_ds_session)) ->
     
     new_chat = await Chat.create(ds_session)
     
-    return models.ChatModel(
+    return ChatSchema(
         chat_id=new_chat['chat_id'],
         title=new_chat['title'],
         inserted_at=new_chat['inserted_at'],
@@ -44,8 +43,8 @@ async def create_new_chat(ds_session: AsyncSession = Depends(get_ds_session)) ->
 
 
 
-@chat_router.get('/{chat_id}')
-async def load_chat(chat_id: uuid.UUID = Path(), ds_session: AsyncSession = Depends(get_ds_session)) -> models.ChatModel:
+@router.get('/{chat_id}')
+async def load_chat(chat_id: uuid.UUID = Path(), ds_session: AsyncSession = Depends(get_ds_session)) -> ChatSchema:
     '''
     Loads chat by ID and returns its parameters.
     
@@ -77,7 +76,7 @@ async def load_chat(chat_id: uuid.UUID = Path(), ds_session: AsyncSession = Depe
     
     chat = await Chat.load(ds_session, str(chat_id))
     
-    return models.ChatModel(
+    return ChatSchema(
         chat_id=chat['chat_id'], 
         title=chat['title'], 
         inserted_at=chat['inserted_at'], 
@@ -88,8 +87,8 @@ async def load_chat(chat_id: uuid.UUID = Path(), ds_session: AsyncSession = Depe
 
 
 
-@chat_router.patch('/{chat_id}/title')
-async def update_chat_title(payload: models.RequestNewChatTitleModel, chat_id: uuid.UUID = Path(), ds_session: AsyncSession = Depends(get_ds_session)) -> models.ResponseNewChatTitleModel:
+@router.patch('/{chat_id}/title')
+async def update_chat_title(payload: RequestNewChatTitleSchema, chat_id: uuid.UUID = Path(), ds_session: AsyncSession = Depends(get_ds_session)) -> ResponseNewChatTitleSchema:
     '''
     Updates the title of a chat by its ID.
     
@@ -109,7 +108,7 @@ async def update_chat_title(payload: models.RequestNewChatTitleModel, chat_id: u
     
     chat = await Chat.update_title(ds_session, str(chat_id), payload.title)
     
-    return models.ResponseNewChatTitleModel(
+    return ResponseNewChatTitleSchema(
         chat_id=chat['chat_id'], 
         title=chat['title']
     )
