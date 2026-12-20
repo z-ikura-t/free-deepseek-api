@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, Path, Response, status
 
 import uuid
+from typing import Annotated
 from curl_cffi.requests import AsyncSession
 
 from src.services.tts.tts_client import TTS
@@ -12,7 +13,7 @@ router = APIRouter(prefix='/api/tts', tags=['TTS'])
 
 
 @router.get('/chat/{chat_id}/message/{message_id}')
-async def tts(chat_id: uuid.UUID = Path(), message_id: int = Path(ge=1), ds_session: AsyncSession = Depends(get_ds_session)) -> Response:
+async def tts(chat_id: Annotated[uuid.UUID, Path()], message_id: Annotated[int, Path(ge=1)], ds_session: AsyncSession = Depends(get_ds_session)) -> Response:
     '''
     Generates text-to-speech (TTS) audio for the specified message.
     

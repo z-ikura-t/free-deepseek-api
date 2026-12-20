@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, Path, status
 
 import uuid
+from typing import Annotated
 from curl_cffi.requests import AsyncSession
 
 from src.services.chat import Chat
@@ -44,7 +45,7 @@ async def create_new_chat(ds_session: AsyncSession = Depends(get_ds_session)) ->
 
 
 @router.get('/{chat_id}')
-async def load_chat(chat_id: uuid.UUID = Path(), ds_session: AsyncSession = Depends(get_ds_session)) -> ChatSchema:
+async def load_chat(chat_id: Annotated[uuid.UUID, Path()], ds_session: AsyncSession = Depends(get_ds_session)) -> ChatSchema:
     '''
     Loads chat by ID and returns its parameters.
     
@@ -88,7 +89,7 @@ async def load_chat(chat_id: uuid.UUID = Path(), ds_session: AsyncSession = Depe
 
 
 @router.patch('/{chat_id}/title')
-async def update_chat_title(payload: RequestNewChatTitleSchema, chat_id: uuid.UUID = Path(), ds_session: AsyncSession = Depends(get_ds_session)) -> ResponseNewChatTitleSchema:
+async def update_chat_title(payload: RequestNewChatTitleSchema, chat_id: Annotated[uuid.UUID, Path()], ds_session: AsyncSession = Depends(get_ds_session)) -> ResponseNewChatTitleSchema:
     '''
     Updates the title of a chat by its ID.
     

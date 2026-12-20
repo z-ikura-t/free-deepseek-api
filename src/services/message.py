@@ -122,13 +122,16 @@ class Message:
                     if sse_message_content_type != 'RESPONSE': continue
                     sse_message_content = data['v'][-1].get('content')
                     if sse_message_content_type is None or sse_message_content is None: raise DeepSeekSSEError()
-            elif data.get('p') == 'response/fragments/-1' and data.get('v') and data['v'][0].get('p') != 'status':
-                sse_message_content = data['v'][0].get('v')
-                if sse_message_content is None: raise DeepSeekSSEError()
-            elif data.get('p') == 'response/fragments/-1/content' and data.get('v'): sse_message_content = data['v']
+            elif data.get('p') == 'response/fragments/-1' and data.get('v') and not data['v'][0].get('p') in ('status', 'result'):
+                # Includes only search result references (e.g. [reference:7]) in the response content
+                # sse_message_content = data['v'][0].get('v')
+                # if sse_message_content is None: raise DeepSeekSSEError()
+                ...
+            elif data.get('p') == 'response/fragments/-1/content' and data.get('v') and data.get('o') == 'APPEND':
+                sse_message_content = data['v']
         elif not data.get('v') is None:
             if isinstance(data['v'], str): sse_message_content = data['v']
-            elif isinstance(data['v'], list) and data['v'][0].get('p') != 'status':
+            elif isinstance(data['v'], list) and not data['v'][0].get('p') in ('status', 'result'):
                 sse_message_content = data['v'][0].get('v')
                 if sse_message_content is None: raise DeepSeekSSEError()
             elif isinstance(data['v'], dict):
