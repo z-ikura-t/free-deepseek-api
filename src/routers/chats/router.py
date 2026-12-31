@@ -4,10 +4,11 @@ from datetime import date, datetime
 from curl_cffi.requests import AsyncSession
 
 from src.services.chats import Chats
+from src.routers.locks import spaced
 from src.routers.deps import get_ds_session
 from .schemas import ChatHistorySchema, DeleteChatsSchema
 
-router = APIRouter(prefix='/api/chats', tags=['Chats'])
+router = APIRouter(prefix='/api/chats', tags=['Chats'], dependencies=[Depends(spaced)])
 
 
 @router.get('')

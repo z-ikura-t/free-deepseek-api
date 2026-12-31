@@ -1,6 +1,5 @@
-from fastapi import APIRouter, Depends, Path, status
+from fastapi import APIRouter, Depends, Path, Request, status
 
-from src.services import settings
 from .schemas import EnabledSchema
 from src.routers.deps import get_ds_session
 
@@ -9,7 +8,7 @@ router = APIRouter(prefix='/api/features')
 
 
 @router.get('/search/enabled', tags=['Search'])
-async def get_search() -> EnabledSchema:
+async def get_search(request: Request) -> EnabledSchema:
     '''
     Returns whether the DeepSeek search feature is enabled.
     
@@ -23,13 +22,13 @@ async def get_search() -> EnabledSchema:
     '''
     
     return EnabledSchema(
-        enabled=settings.DEEPSEEK_SEARCH_ENABLED
+        enabled=request.app.state.search_enabled
     )
 
 
 
 @router.put('/search/enabled', tags=['Search'])
-async def set_search(payload: EnabledSchema) -> EnabledSchema:
+async def set_search(request: Request, payload: EnabledSchema) -> EnabledSchema:
     '''
     Sets the DeepSeek search feature state.
     
@@ -45,16 +44,16 @@ async def set_search(payload: EnabledSchema) -> EnabledSchema:
     - 422: validation errors (invalid input, wrong format)
     '''
     
-    settings.DEEPSEEK_SEARCH_ENABLED = payload.enabled
+    request.app.state.search_enabled = payload.enabled
     
     return EnabledSchema(
-        enabled=settings.DEEPSEEK_SEARCH_ENABLED
+        enabled=request.app.state.search_enabled
     )
 
 
 
 @router.get('/thinking/enabled', tags=['Thinking'])
-async def get_thinking() -> EnabledSchema:
+async def get_thinking(request: Request) -> EnabledSchema:
     '''
     Returns whether the DeepSeek thinking feature is enabled.
     
@@ -68,13 +67,13 @@ async def get_thinking() -> EnabledSchema:
     '''
     
     return EnabledSchema(
-        enabled=settings.DEEPSEEK_THINKING_ENABLED
+        enabled=request.app.state.thinking_enabled
     )
 
 
 
 @router.put('/thinking/enabled', tags=['Thinking'])
-async def set_thinking(payload: EnabledSchema) -> EnabledSchema:
+async def set_thinking(request: Request, payload: EnabledSchema) -> EnabledSchema:
     '''
     Sets the DeepSeek thinking feature state.
     
@@ -90,8 +89,8 @@ async def set_thinking(payload: EnabledSchema) -> EnabledSchema:
     - 422: validation errors (invalid input, wrong format)
     '''
     
-    settings.DEEPSEEK_THINKING_ENABLED = payload.enabled
+    request.app.state.thinking_enabled = payload.enabled
     
     return EnabledSchema(
-        enabled=settings.DEEPSEEK_THINKING_ENABLED
+        enabled=request.app.state.thinking_enabled
     )

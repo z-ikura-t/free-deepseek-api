@@ -2,11 +2,12 @@ from fastapi import APIRouter, Depends, status
 
 from curl_cffi.requests import AsyncSession
 
+from src.routers.locks import spaced
 from .schemas import HealthSchema
 from src.routers.deps import get_ds_session
 from src.services.health import check_health
 
-router = APIRouter(tags=['Health'])
+router = APIRouter(tags=['Health'], dependencies=[Depends(spaced)])
 
 
 

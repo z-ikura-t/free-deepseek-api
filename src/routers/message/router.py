@@ -1,21 +1,24 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import StreamingResponse
 
 from curl_cffi.requests import AsyncSession
 
 from src.services.message import Message
 from src.routers.deps import get_ds_session
+from src.routers.locks import message_serialized, spaced
 from .schemas import RequestMessageSchema, SplitMessageSchema, RequestRegenerateSchema, UserMessageSchema, AssistantMessageSchema
 
-router = APIRouter(prefix='/api/chat', tags=['Message'])
+router = APIRouter(prefix='/api/chat', tags=['Message'], dependencies=[Depends(message_serialized), Depends(spaced)])
 
 
 
 
 @router.post('/completions', status_code=status.HTTP_201_CREATED)
-async def completion(payload: RequestMessageSchema, ds_session: AsyncSession = Depends(get_ds_session)) -> SplitMessageSchema:
+async def completion(request: Request, payload: RequestMessageSchema, ds_session: AsyncSession = Depends(get_ds_session)) -> SplitMessageSchema:
     '''
     Creates a new user message in the chat and generates an assistant response.
+    
+    Message completions and regeneration share the same queue and are processed sequentially (one at a time), not in parallel — concurrent requests wait in a queue.
     
     Args:
     - chat_id (str): ID of the chat
@@ -49,7 +52,7 @@ async def completion(payload: RequestMessageSchema, ds_session: AsyncSession = D
     - 502: DeepSeek errors (invalid token, wrong message ID or unexpected response format)
     '''
     
-    message = await Message.completion(ds_session, payload.chat_id, payload.parent_message_id, payload.prompt, file_ids=payload.file_ids)
+    message = await Message.completion(ds_session, payload.chat_id, payload.parent_message_id, payload.prompt, file_ids=payload.file_ids, search_enabled=request.app.state.search_enabled, thinking_enabled=request.app.state.thinking_enabled)
     
     user = UserMessageSchema(
         message_id=message['user']['message_id'], 
@@ -74,9 +77,11 @@ async def completion(payload: RequestMessageSchema, ds_session: AsyncSession = D
 
 
 @router.post('/completions/stream')
-async def completion_stream(payload: RequestMessageSchema, ds_session: AsyncSession = Depends(get_ds_session)) -> StreamingResponse:
+async def completion_stream(request: Request, payload: RequestMessageSchema, ds_session: AsyncSession = Depends(get_ds_session)) -> StreamingResponse:
     '''
     Creates a new user message in the chat and generates an assistant response.
+    
+    Message completions and regeneration share the same queue and are processed sequentially (one at a time), not in parallel — concurrent requests wait in a queue.
     
     Args:
     - chat_id (str): ID of the chat
@@ -109,16 +114,18 @@ async def completion_stream(payload: RequestMessageSchema, ds_session: AsyncSess
     '''
     
     return StreamingResponse(
-        Message.completion_stream(ds_session, payload.chat_id, payload.parent_message_id, payload.prompt, file_ids=payload.file_ids), 
+        Message.completion_stream(ds_session, payload.chat_id, payload.parent_message_id, payload.prompt, file_ids=payload.file_ids, search_enabled=request.app.state.search_enabled, thinking_enabled=request.app.state.thinking_enabled), 
         media_type='text/event-stream'
     )
 
 
 
 @router.post('/regenerate', status_code=status.HTTP_201_CREATED)
-async def regenerate(payload: RequestRegenerateSchema, ds_session: AsyncSession = Depends(get_ds_session)) -> AssistantMessageSchema:
+async def regenerate(request: Request, payload: RequestRegenerateSchema, ds_session: AsyncSession = Depends(get_ds_session)) -> AssistantMessageSchema:
     '''
     Regenerates the assistant response for the specified message.
+    
+    Message completions and regeneration share the same queue and are processed sequentially (one at a time), not in parallel — concurrent requests wait in a queue.
     
     A message can be regenerated a limited number of times.
     
@@ -141,7 +148,7 @@ async def regenerate(payload: RequestRegenerateSchema, ds_session: AsyncSession 
     - 502: DeepSeek errors (invalid token, wrong message ID or unexpected response format)
     '''
     
-    message = await Message.regenerate(ds_session, payload.chat_id, payload.message_id)
+    message = await Message.regenerate(ds_session, payload.chat_id, payload.message_id, search_enabled=request.app.state.search_enabled, thinking_enabled=request.app.state.thinking_enabled)
     
     return AssistantMessageSchema(
         message_id=message['message_id'], 
@@ -154,9 +161,11 @@ async def regenerate(payload: RequestRegenerateSchema, ds_session: AsyncSession 
 
 
 @router.post('/regenerate/stream')
-async def regenerate_stream(payload: RequestRegenerateSchema, ds_session: AsyncSession = Depends(get_ds_session)) -> StreamingResponse:
+async def regenerate_stream(request: Request, payload: RequestRegenerateSchema, ds_session: AsyncSession = Depends(get_ds_session)) -> StreamingResponse:
     '''
     Regenerates the assistant response for the specified message using streaming.
+    
+    Message completions and regeneration share the same queue and are processed sequentially (one at a time), not in parallel — concurrent requests wait in a queue.
     
     A message can be regenerated a limited number of times.
     
@@ -184,6 +193,6 @@ async def regenerate_stream(payload: RequestRegenerateSchema, ds_session: AsyncS
     '''
     
     return StreamingResponse(
-        Message.regenerate_stream(ds_session, payload.chat_id, payload.message_id), 
+        Message.regenerate_stream(ds_session, payload.chat_id, payload.message_id, search_enabled=request.app.state.search_enabled, thinking_enabled=request.app.state.thinking_enabled), 
         media_type='text/event-stream'
     )

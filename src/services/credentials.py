@@ -1,6 +1,7 @@
 import asyncio
 from loguru import logger
 from dotenv import set_key
+from datetime import datetime
 
 from curl_cffi import AsyncSession
 
@@ -11,11 +12,18 @@ from .exceptions import DeepSeekError, DeepSeekResponseError
 
 
 
-def _get_headers(token: str | None = settings.DEEPSEEK_TOKEN) -> None:
+def _get_headers(token: str = settings.DEEPSEEK_TOKEN) -> dict:
     ''' Returns headers with the given token included '''
     return {
         'Authorization': f'Bearer {token}', 
         'Content-Type': 'application/json', 
+        'Accept': '*/*', 
+        'Accept-Language': 'en-US,en;q=0.9', 
+        'Origin': 'https://chat.deepseek.com', 
+        'Referer': 'https://chat.deepseek.com/', 
+        'x-client-locale': 'en_US', 
+        'x-client-bundle-id': 'com.deepseek.chat', 
+        'x-client-timezone-offset': str(int(datetime.now().astimezone().utcoffset().total_seconds())), 
         'x-client-platform': 'web', 
         'x-client-version': settings.DEEPSEEK_CLIENT_VERSION
     }

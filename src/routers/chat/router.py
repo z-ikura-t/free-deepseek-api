@@ -5,10 +5,11 @@ from typing import Annotated
 from curl_cffi.requests import AsyncSession
 
 from src.services.chat import Chat
+from src.routers.locks import spaced
 from src.routers.deps import get_ds_session
 from .schemas import ChatSchema, RequestNewChatTitleSchema, ResponseNewChatTitleSchema
 
-router = APIRouter(prefix='/api/chat', tags=['Chat'])
+router = APIRouter(prefix='/api/chat', tags=['Chat'], dependencies=[Depends(spaced)])
 
 
 

@@ -43,7 +43,7 @@ class Message:
     
     
     @classmethod
-    async def _get_request_data_completion(cls, ds_session: AsyncSession, chat_id: str, parent_message_id: int | None, prompt: str, file_ids: list[str] | None = None) -> tuple[dict, dict]:
+    async def _get_request_data_completion(cls, ds_session: AsyncSession, chat_id: str, parent_message_id: int | None, prompt: str, file_ids: list[str] | None = None, search_enabled: bool = False, thinking_enabled: bool = False) -> tuple[dict, dict]:
         ''' Builds headers and body for the completion request '''
         headers = await cls._get_headers(ds_session)
         ref_file_ids = file_ids or []
@@ -54,23 +54,23 @@ class Message:
             'preempt': False, 
             'prompt': prompt, 
             'ref_file_ids': ref_file_ids, 
-            'search_enabled': settings.DEEPSEEK_SEARCH_ENABLED, 
-            'thinking_enabled': settings.DEEPSEEK_THINKING_ENABLED
+            'search_enabled': search_enabled, 
+            'thinking_enabled': thinking_enabled
         }
         
         return headers, request_json
     
     
     @classmethod
-    async def _get_request_data_regenerate(cls, ds_session: AsyncSession, chat_id: str, message_id: int) -> tuple[dict, dict]:
+    async def _get_request_data_regenerate(cls, ds_session: AsyncSession, chat_id: str, message_id: int, search_enabled: bool = False, thinking_enabled: bool = False) -> tuple[dict, dict]:
         ''' Builds headers and body for the regenerate request '''
         headers = await cls._get_headers(ds_session)
         
         request_json = {
             'chat_session_id': chat_id, 
             'child_message_id': message_id, 
-            'search_enabled': settings.DEEPSEEK_SEARCH_ENABLED, 
-            'thinking_enabled': settings.DEEPSEEK_THINKING_ENABLED
+            'search_enabled': search_enabled, 
+            'thinking_enabled': thinking_enabled
         }
         
         return headers, request_json
@@ -82,7 +82,8 @@ class Message:
         if status.strip() != 'event: ready':
             try:
                 status = json.loads(status)
-                detail = status.get('data', {}).get('biz_msg', 'Unknown start event message')
+                if status.get('code') == 40303: detail = 'Captcha required'
+                else: detail = status.get('data', {}).get('biz_msg', 'Unknown start event message')
             except JSONDecodeError:
                 detail = status
             logger.error(f'[{cls._logs_tag}] SSE exception | Detail: {detail}')
@@ -127,8 +128,7 @@ class Message:
                 # sse_message_content = data['v'][0].get('v')
                 # if sse_message_content is None: raise DeepSeekSSEError()
                 ...
-            elif data.get('p') == 'response/fragments/-1/content' and data.get('v') and data.get('o') == 'APPEND':
-                sse_message_content = data['v']
+            elif data.get('p') == 'response/fragments/-1/content' and data.get('v') and data.get('o') == 'APPEND': sse_message_content = data['v']
         elif not data.get('v') is None:
             if isinstance(data['v'], str): sse_message_content = data['v']
             elif isinstance(data['v'], list) and not data['v'][0].get('p') in ('status', 'result'):
@@ -242,22 +242,22 @@ class Message:
         ''' Collects the parsed chunks into an SSE stream '''
         try:
             logger.info(f'[{cls._logs_tag}] Stream started')
-            yield ('event', 'event: ready\n\n')
+            yield ('event_ready', 'ready\n\n')
             
             current_type = None
             async for chunk in cls._read_event_stream(ds_session, request_data, operation):
                 if chunk['event_type'] == cls._event_files_type:
                     if current_type != chunk['event_type']:
-                        yield ('event', 'event: update_files\n')
+                        yield ('event_files', 'update_files\n')
                         current_type = chunk['event_type']
                     
-                    yield ('file', f'data: {json.dumps({
-                        "type": "file", 
-                        **chunk["content"]
-                    }, ensure_ascii=False)}\n\n')
+                    yield ('data_file', {
+                        'type': 'file', 
+                        **chunk['content']
+                    })
                 elif chunk['event_type'] == cls._event_message_data_type:
                     if current_type != chunk['event_type']:
-                        yield ('event', 'event: update_message_data\n')
+                        yield ('event_message_data', 'update_message_data\n')
                         current_type = chunk['event_type']
                     
                     if parent_message_id != -1:
@@ -267,41 +267,48 @@ class Message:
                             'parent_message_id': parent_message_id, 
                             'role': 'USER'
                         }
-                        yield ('message', f'data: {json.dumps(user_message)}\n\n')
+                        yield ('data_message', user_message)
                     assistant_message = {
                         'type': 'message_data', 
                         'message_id': chunk['content']['message_id'], 
                         'parent_message_id': chunk['content']['parent_message_id'], 
                         'role': 'ASSISTANT'
                     }
-                    yield ('message', f'data: {json.dumps(assistant_message)}\n\n')
+                    yield ('data_message', assistant_message)
                 elif chunk['event_type'] == cls._event_session_type:
                     if current_type != chunk['event_type']:
-                        yield ('event', 'event: update_session\n')
+                        yield ('event_session', 'update_session\n')
                         current_type = chunk['event_type']
                     
                     content_type = 'response' if chunk['content_type'] == cls._content_response_type else 'think'
-                    yield ('response', f'data: {json.dumps({
-                        "type": content_type, 
-                        "content": chunk["content"]
-                    }, ensure_ascii=False)}\n\n')
+                    yield ('data_response', {
+                        'type': content_type, 
+                        'content': chunk['content']
+                    })
             
-            yield ('event', 'event: close\n\n')
+            yield ('event_close', 'close\n\n')
             logger.info(f'[{cls._logs_tag}] Stream finished')
         except Exception as e:
             detail = str(e)
             if isinstance(e, UnknownError): logger.exception(f'[{cls._logs_tag}] Unknown exception | Detail: {detail}')
-            yield ('event', 'event: error\n')
-            yield ('error', f'data: {json.dumps({"type": "error", "error": detail})}\n\n')
-            yield ('event', 'event: close\n\n')
+            yield ('event_error', 'error\n')
+            yield ('data_error', {'type': 'error', 'error': detail})
+            yield ('event_close', 'close\n\n')
     
     
     @classmethod
-    async def completion(cls, ds_session: AsyncSession, chat_id: str, parent_message_id: int | None, prompt: str, file_ids: list[str] | None = None) -> dict:
+    def _to_sse_format(cls, content_type: str, content: str | dict) -> str:
+        ''' Converts a Python object to an SSE string '''
+        if content_type.startswith('event'): return f'event: {content}'
+        elif content_type.startswith('data'): return f'data: {json.dumps(content, ensure_ascii=False)}\n\n'
+    
+    
+    @classmethod
+    async def completion(cls, ds_session: AsyncSession, chat_id: str, parent_message_id: int | None, prompt: str, file_ids: list[str] | None = None, search_enabled: bool = False, thinking_enabled: bool = False) -> dict:
         ''' Requests message generation and returns it as JSON '''
-        if len(file_ids) > cls._max_files_per_message: raise ValidationError(f'The number of attached files exceeds the limit of {cls._max_files_per_message} files per message')
+        if not file_ids is None and len(file_ids) > cls._max_files_per_message: raise ValidationError(f'The number of attached files exceeds the limit of {cls._max_files_per_message} files per message')
         
-        request_data = await cls._get_request_data_completion(ds_session, chat_id, parent_message_id, prompt, file_ids=file_ids)
+        request_data = await cls._get_request_data_completion(ds_session, chat_id, parent_message_id, prompt, file_ids=file_ids, search_enabled=search_enabled, thinking_enabled=thinking_enabled)
         
         message_data, files, think_text, response_text = await cls._collect_json(ds_session, request_data, 'completion')
         
@@ -326,20 +333,21 @@ class Message:
     
     
     @classmethod
-    async def completion_stream(cls, ds_session: AsyncSession, chat_id: str, parent_message_id: int | None, prompt: str, file_ids: list[str] | None = None):
+    async def completion_stream(cls, ds_session: AsyncSession, chat_id: str, parent_message_id: int | None, prompt: str, file_ids: list[str] | None = None, search_enabled: bool = False, thinking_enabled: bool = False):
         ''' Requests message generation and streams the result as SSE '''
-        if len(file_ids) > cls._max_files_per_message: raise ValidationError(f'The number of attached files exceeds the limit of {cls._max_files_per_message} files per message')
+        if not file_ids is None and len(file_ids) > cls._max_files_per_message: raise ValidationError(f'The number of attached files exceeds the limit of {cls._max_files_per_message} files per message')
         
-        request_data = await cls._get_request_data_completion(ds_session, chat_id, parent_message_id, prompt, file_ids=file_ids)
+        request_data = await cls._get_request_data_completion(ds_session, chat_id, parent_message_id, prompt, file_ids=file_ids, search_enabled=search_enabled, thinking_enabled=thinking_enabled)
         
         async for fragment_type, fragment_content in cls._collect_stream(ds_session, request_data, 'completion', parent_message_id):
+            fragment_content = cls._to_sse_format(fragment_type, fragment_content)
             yield fragment_content
     
     
     @classmethod
-    async def regenerate(cls, ds_session: AsyncSession, chat_id: str, message_id: int) -> dict:
+    async def regenerate(cls, ds_session: AsyncSession, chat_id: str, message_id: int, search_enabled: bool = False, thinking_enabled: bool = False) -> dict:
         ''' Requests message regeneration and returns it as JSON '''
-        request_data = await cls._get_request_data_regenerate(ds_session, chat_id, message_id)
+        request_data = await cls._get_request_data_regenerate(ds_session, chat_id, message_id, search_enabled=search_enabled, thinking_enabled=thinking_enabled)
         
         message_data, _, think_text, response_text = await cls._collect_json(ds_session, request_data, 'regenerate')
         
@@ -355,9 +363,10 @@ class Message:
     
     
     @classmethod
-    async def regenerate_stream(cls, ds_session: AsyncSession, chat_id: str, message_id: int):
+    async def regenerate_stream(cls, ds_session: AsyncSession, chat_id: str, message_id: int, search_enabled: bool = False, thinking_enabled: bool = False):
         ''' Requests message regeneration and streams the result as SSE '''
-        request_data = await cls._get_request_data_regenerate(ds_session, chat_id, message_id)
+        request_data = await cls._get_request_data_regenerate(ds_session, chat_id, message_id, search_enabled=search_enabled, thinking_enabled=thinking_enabled)
         
         async for fragment_type, fragment_content in cls._collect_stream(ds_session, request_data, 'regenerate', parent_message_id=-1):
+            fragment_content = cls._to_sse_format(fragment_type, fragment_content)
             yield fragment_content

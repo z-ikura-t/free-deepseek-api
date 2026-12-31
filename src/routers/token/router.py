@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, status
 from curl_cffi.requests import AsyncSession
 
 from .schemas import ValueSchema
+from src.routers.locks import spaced
 from src.routers.deps import get_ds_session
 from src.services import credentials, settings
 
@@ -28,7 +29,7 @@ async def get_token() -> ValueSchema:
 
 
 
-@router.put('')
+@router.put('', dependencies=[Depends(spaced)])
 async def set_token(payload: ValueSchema, ds_session: AsyncSession = Depends(get_ds_session)) -> ValueSchema:
     '''
     Sets the user's DeepSeek API token.

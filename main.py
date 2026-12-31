@@ -15,7 +15,7 @@ from src.routers.health.router import router as health_router
 from src.routers.features.router import router as features_router
 from src.routers.message.router import router as message_router
 
-from src.routers.exceptions import register_exception_handlers
+from src.routers.exception_handlers import register_exception_handlers
 
 from src.services import settings, credentials
 
@@ -35,6 +35,10 @@ async def lifespan(app: FastAPI):
         impersonate=settings.IMPERSONATE, 
         timeout=30
     )
+    
+    app.state.search_enabled = settings.DEEPSEEK_SEARCH_ENABLED
+    app.state.thinking_enabled = settings.DEEPSEEK_THINKING_ENABLED
+    
     try: yield
     finally: await app.state.ds_session.close()
 

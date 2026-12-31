@@ -4,10 +4,11 @@
 [![Python](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/)
 [![DeepSeek](https://img.shields.io/badge/DeepSeek-Chat-purple.svg)](https://chat.deepseek.com/)
 
-
 Local asynchronous API proxy for DeepSeek Chat. Provides a REST API for chat, file uploads, and image recognition using your DeepSeek account.
 
 This is not the official DeepSeek API and not a local model. It is a browser-based proxy (works with DeepSeek Chat web version **2.10**): you authenticate in DeepSeek Chat, save the session, and provide a local API for your tools.
+
+> **Note:** All requests that reach DeepSeek are throttled — there is a small delay between them to avoid hitting rate limits.
 
 ## Overview
 - **Chats** — list, create, load, rename, delete chats
@@ -77,7 +78,7 @@ How to get the token manually:
 
 ## Run
 ```bash
-uvicorn main:app --reload --port 4971
+uvicorn main:app --port 4971
 ```
 
 Once the server is running, full interactive API documentation is available at:
@@ -212,6 +213,8 @@ curl -X POST 'http://127.0.0.1:4971/api/files/upload' \
 
 Send a user message and receive the assistant's response. Supports file attachments, including images for vision-based analysis.
 
+Message completions and regeneration share the same queue and are processed **sequentially** (one at a time), not in parallel — concurrent requests wait in a queue.
+
 #### Non-streaming
 
 Returns the complete JSON response.
@@ -286,6 +289,8 @@ curl -N -X POST 'http://127.0.0.1:4971/api/chat/completions/stream' \
 
 Regenerate the assistant response for a specific message.
 
+Message completions and regeneration share the same queue and are processed **sequentially** (one at a time), not in parallel — concurrent requests wait in a queue.
+
 > **Note:** A message can be regenerated only a limited number of times.
 
 #### Non-streaming
@@ -347,6 +352,8 @@ curl -N -X POST 'http://127.0.0.1:4971/api/chat/regenerate/stream' \
 ### Generate Audio
 
 Generate text-to-speech audio for the specified message. Returns **Ogg Opus** audio (`audio/ogg`) — play it directly or save it to a file.
+
+TTS requests are processed **sequentially** (one at a time), not in parallel — concurrent requests wait in a queue.
 
 ```bash
 curl -X GET 'http://127.0.0.1:4971/api/tts/chat/{chat_id}/message/{message_id}'

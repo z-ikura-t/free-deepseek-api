@@ -24,6 +24,5 @@ def register_exception_handlers(app: FastAPI):
         return JSONResponse(status_code=502, content={'detail': str(e)})
     
     @app.exception_handler(UnknownError)
-    @app.exception_handler(Exception)
     async def _(request: Request, e: UnknownError) -> JSONResponse:
         return JSONResponse(status_code=500, content={'detail': str(e)})
